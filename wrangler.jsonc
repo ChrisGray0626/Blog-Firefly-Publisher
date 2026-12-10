@@ -1,0 +1,18 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "firefly-publisher",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-08-03",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"vars": {
+		"GITHUB_REPOSITORY": "ChrisGray0626/Blog-Firefly"
+	},
+	"secrets": {
+		"required": [
+			"GITHUB_TOKEN",
+			"PUBLISH_TOKEN"
+		]
+	}
+}

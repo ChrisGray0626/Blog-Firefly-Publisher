@@ -1,0 +1,59 @@
+name: Deploy Publisher
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firefly-publisher-deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          cache: true
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+
+      - name: Deploy Worker
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BLOG_FIREFLY_REPO_TOKEN: ${{ secrets.BLOG_FIREFLY_REPO_TOKEN }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID}"
+          : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
+          : "${BLOG_FIREFLY_REPO_TOKEN:?Missing BLOG_FIREFLY_REPO_TOKEN}"
+          : "${PUBLISH_TOKEN:?Missing PUBLISH_TOKEN}"
+
+          secrets_file="$(mktemp "$RUNNER_TEMP/firefly-secrets.XXXXXX")"
+          trap 'rm -f "$secrets_file"' EXIT
+
+          node --input-type=module - "$secrets_file" <<'JS'
+          import { writeFileSync } from "node:fs";
+
+          const secrets = {
+            GITHUB_TOKEN: process.env.BLOG_FIREFLY_REPO_TOKEN,
+            PUBLISH_TOKEN: process.env.PUBLISH_TOKEN,
+          };
+          writeFileSync(process.argv[2], JSON.stringify(secrets));
+          JS
+
+          pnpm exec wrangler deploy --secrets-file "$secrets_file"
