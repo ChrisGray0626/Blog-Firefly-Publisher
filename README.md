@@ -1,8 +1,12 @@
 # Blog-Firefly-Publisher
 
-把写好的 Markdown 批量发布到 GitHub 上的博客仓库。服务运行在 Cloudflare Workers 上，可通过 HTTP 接入 Obsidian、命令行或你自己的写作工具。
+在 Obsidian 或其他工具里写完文章后，通过一个 HTTP 请求将 Markdown 批量发布到 GitHub 博客仓库。
 
-客户端准备稿件和目标路径。Publisher 用稿件里的 `slug` 识别文章，按指定路径创建、更新或移动文件，并将一批变更写入同一个 commit。
+## 为什么需要 Publisher
+
+写作工具可以生成 Markdown，博客托管服务可以从 GitHub 构建网站。两者之间缺少一个能从写作工具直接调用的发布接口。导出稿件后，还得打开博客仓库，找到对应的文章文件、写入内容并提交。改标题或分类导致路径变化时，还要移走旧文件。
+
+Publisher 把这一步做成运行在 Cloudflare Workers 上的发布接口。写作工具提交 Markdown 成稿和目标路径，Publisher 用 `slug` 识别同一篇文章，决定创建、更新还是移动，并将整批变更写进同一个 commit。博客托管服务随后可照常从 GitHub 构建网站。
 
 ## 部署
 
@@ -79,7 +83,10 @@ blog_title: 第一篇文章
 blog_category: 随笔
 blog_slug: first-post
 blog_published: "2026-12-17"
+update_time: "2026-12-18 09:30:00"
 ---
 ```
 
 示例脚本将这些属性转换为 Firefly 的 frontmatter，并生成 `随笔/第一篇文章.md` 作为发布路径。
+
+`update_time` 是可选的笔记更新时间。脚本取其中的日期，日期有效且晚于 `blog_published` 时才写入 Firefly 的 `updated`。上例生成 `updated: 2026-12-18`，重复发布同一份笔记会保留该日期。

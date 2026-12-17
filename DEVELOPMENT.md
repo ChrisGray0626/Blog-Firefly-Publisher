@@ -29,6 +29,8 @@ PUBLISH_TOKEN=替换为本地发布密钥
 
 QuickAdd 负责笔记属性、字段映射和路径命名。Publisher 接收部署配置及 `{ path, content }`，从成稿读取固定的 `slug`，按原始内容写入 GitHub。新增博客集成时，将站点相关的规则放在对应客户端。
 
+Firefly 的 frontmatter 字段 `updated` 由 QuickAdd 生成。它取 `update_time` 中的 `YYYY-MM-DD`，仅在日期有效且晚于 `blog_published` 时写入成稿。`status: "updated"` 表示 Publisher 更新了稿件文件，两者各自独立。
+
 调整发布流程时，保持以下行为：
 
 - `slug` 决定稿件身份。新 `slug` 创建稿件，同一 `slug` 以本次路径为准。
@@ -39,6 +41,8 @@ QuickAdd 负责笔记属性、字段映射和路径命名。Publisher 接收部�
 ## 验证改动
 
 `pnpm check` 运行 TypeScript 类型检查。修改 QuickAdd 示例后，可用 `node --check examples/quickadd/publish-posts-worker.js` 检查脚本语法。
+
+验证更新时间时，检查晚于发布日期的 `update_time` 是否生成 `updated`，以及缺失、无效、同日或更早的时间是否省略该字段。重复生成同一份成稿时，确认 `updated` 和 Markdown 内容保持一致。
 
 用 `pnpm exec wrangler deploy --dry-run` 检查 Worker 能否打包。涉及发布逻辑的改动，在测试分支上核对新建、同路径更新、重复提交无变化、同一 `slug` 移动及目标路径冲突。批量发布时，确认 GitHub 只新增一个 commit，移动发生时旧路径已在该 commit 中删除。
 

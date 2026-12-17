@@ -63,9 +63,11 @@ async function readNoteForPublishing({ app, obsidian }, file) {
 			throw new Error("请填写 blog_title、blog_category、blog_slug 和 blog_published。");
 		}
 
+		const updated = readUpdateDate(properties.update_time);
 		const frontmatter = obsidian.stringifyYaml({
 			title,
 			published,
+			...(updated && updated > published ? { updated } : {}),
 			description: properties.blog_description?.trim() ?? "",
 			category,
 			series: properties.blog_series?.trim() ?? "",
@@ -82,6 +84,16 @@ async function readNoteForPublishing({ app, obsidian }, file) {
 		throw new Error(`无法生成发布稿（${file.path}）\n${error.message}`, {
 			cause: error,
 		});
+	}
+}
+
+function readUpdateDate(value) {
+	if (value instanceof Date) return value.toJSON()?.slice(0, 10);
+	if (typeof value !== "string") return;
+
+	const date = value.trim().match(/^\d{4}-\d{2}-\d{2}(?=$|[ T])/)?.[0];
+	if (date && new Date(`${date}T00:00:00Z`).toJSON()?.slice(0, 10) === date) {
+		return date;
 	}
 }
 
