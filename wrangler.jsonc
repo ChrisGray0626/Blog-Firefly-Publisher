@@ -7,7 +7,9 @@
 		"nodejs_compat"
 	],
 	"vars": {
-		"GITHUB_REPOSITORY": "ChrisGray0626/Blog-Firefly"
+		"GITHUB_REPOSITORY": "ChrisGray0626/Blog-Firefly",
+		"GITHUB_BRANCH": "main",
+		"CONTENT_DIRECTORY": "src/content/posts"
 	},
 	"secrets": {
 		"required": [

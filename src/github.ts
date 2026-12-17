@@ -1,22 +1,29 @@
 import { Buffer } from "node:buffer";
-import type { MarkdownFile, PostChange } from "./sync-post-content";
+import type { MarkdownFile } from "./sync-post-content";
 
 const api = "https://api.github.com";
-const branch = "main";
-export const postsDirectory = "src/content/posts";
 
+type GitHubTarget = {
+	repository: string;
+	branch: string;
+	directory: string;
+	token: string;
+};
 type TreeEntry = { path: string; type: string; sha: string };
 type RepositorySnapshot = {
 	headOid: string;
 	posts: MarkdownFile[];
+	paths: ReadonlySet<string>;
 };
 
 export class BranchConflictError extends Error {}
 
-export async function readGitHubPosts(
-	repository: string,
-	token: string,
-): Promise<RepositorySnapshot> {
+export async function readGitHubPosts({
+	repository,
+	branch,
+	directory,
+	token,
+}: GitHubTarget): Promise<RepositorySnapshot> {
 	const [owner, name] = repository.split("/");
 	const data = await graphql<{
 		repository: {
@@ -43,12 +50,13 @@ export async function readGitHubPosts(
 	const entries = listing.tree.filter(
 		(entry) =>
 			entry.type === "blob" &&
-			entry.path.startsWith(`${postsDirectory}/`) &&
+			entry.path.startsWith(`${directory}/`) &&
 			/\.mdx?$/.test(entry.path),
 	);
 	return {
 		headOid: head.oid,
 		posts: await readPostBlobs(repository, token, entries),
+		paths: new Set(listing.tree.map(({ path }) => path)),
 	};
 }
 
@@ -82,17 +90,17 @@ async function readPostBlobs(
 		if (!blob || blob.text === null || blob.isTruncated) {
 			throw new Error(`GitHub did not return the complete post: ${path}`);
 		}
-		return { path, markdown: blob.text };
+		return { path, content: blob.text };
 	});
 }
 
 export async function commitGitHubPosts(
-	repository: string,
-	token: string,
+	{ repository, branch, token }: GitHubTarget,
 	expectedHeadOid: string,
-	changes: readonly PostChange[],
+	additions: readonly MarkdownFile[],
+	deletions: readonly string[],
 ): Promise<string | undefined> {
-	if (!changes.length) return;
+	if (!additions.length) return;
 
 	const { createCommitOnBranch } = await graphql<{
 		createCommitOnBranch: { commit: { url: string } | null } | null;
@@ -108,10 +116,11 @@ export async function commitGitHubPosts(
 				expectedHeadOid,
 				message: { headline: "feat(post): publish posts" },
 				fileChanges: {
-					additions: changes.map(({ filePath, content }) => ({
-						path: filePath,
+					additions: additions.map(({ path, content }) => ({
+						path,
 						contents: Buffer.from(content, "utf8").toString("base64"),
 					})),
+					deletions: deletions.map((path) => ({ path })),
 				},
 			},
 		},

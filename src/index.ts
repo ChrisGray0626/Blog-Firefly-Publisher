@@ -1,34 +1,21 @@
 import {
 	BranchConflictError,
 	commitGitHubPosts,
-	postsDirectory,
 	readGitHubPosts,
 } from "./github";
 import {
-	indexPostsBySlug,
+	PathConflictError,
 	planPostChanges,
-	type SyncPost,
+	readSubmissions,
 } from "./sync-post-content";
 
 type Env = {
 	GITHUB_REPOSITORY: string;
+	GITHUB_BRANCH: string;
+	CONTENT_DIRECTORY: string;
 	GITHUB_TOKEN: string;
 	PUBLISH_TOKEN: string;
 };
-
-type PublishResult = {
-	slug: string;
-	title: string;
-	status: "created" | "updated" | "unchanged";
-	commitUrl?: string;
-};
-
-const publicationDate = new Intl.DateTimeFormat("en", {
-	year: "numeric",
-	month: "2-digit",
-	day: "2-digit",
-	timeZone: "Asia/Shanghai",
-});
 
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
@@ -41,83 +28,65 @@ export default {
 				{ status: 405 },
 			);
 		}
-		if (!env.PUBLISH_TOKEN || !env.GITHUB_TOKEN) {
+
+		const {
+			GITHUB_REPOSITORY: repository,
+			GITHUB_BRANCH: branch,
+			CONTENT_DIRECTORY: directory,
+			GITHUB_TOKEN: token,
+			PUBLISH_TOKEN: publishToken,
+		} = env;
+		if (!repository || !branch || !directory || !token || !publishToken) {
 			return Response.json(
-				{ error: "Publisher secrets are missing." },
+				{ error: "Publisher configuration is incomplete." },
 				{ status: 503 },
 			);
 		}
-		if (
-			request.headers.get("Authorization") !== `Bearer ${env.PUBLISH_TOKEN}`
-		) {
+		if (request.headers.get("Authorization") !== `Bearer ${publishToken}`) {
 			return Response.json(
 				{ error: "Invalid publication token." },
 				{ status: 401 },
 			);
 		}
 
-		let source: Map<string, SyncPost>;
+		let submissions: ReturnType<typeof readSubmissions>;
 		try {
-			source = readSubmissions(await request.json());
+			submissions = readSubmissions(await request.json(), directory);
 		} catch (error) {
 			return Response.json({ error: errorMessage(error) }, { status: 400 });
 		}
 
 		try {
-			return Response.json({ posts: await publish(source, env) });
+			const target = { repository, branch, directory, token };
+			const snapshot = await readGitHubPosts(target);
+			const { posts, additions, deletions } = planPostChanges(
+				submissions,
+				snapshot.posts,
+				snapshot.paths,
+			);
+			const commitUrl = await commitGitHubPosts(
+				target,
+				snapshot.headOid,
+				additions,
+				deletions,
+			);
+			return Response.json({
+				posts: posts.map(({ path, ...post }) => ({
+					...post,
+					path: path.slice(directory.length + 1),
+					commitUrl: post.status === "unchanged" ? undefined : commitUrl,
+				})),
+			});
 		} catch (error) {
+			const conflict =
+				error instanceof BranchConflictError || error instanceof PathConflictError;
 			return Response.json(
 				{ error: errorMessage(error) },
-				{ status: error instanceof BranchConflictError ? 409 : 502 },
+				{ status: conflict ? 409 : 502 },
 			);
 		}
 	},
 };
-
-function readSubmissions(input: unknown): Map<string, SyncPost> {
-	const { posts } = (input ?? {}) as { posts?: unknown };
-	if (!Array.isArray(posts) || !posts.length) {
-		throw new Error("Provide a non-empty posts array.");
-	}
-	const files = posts.map((markdown, index) => {
-		const path = `Post ${index + 1}`;
-		if (typeof markdown !== "string") {
-			throw new Error(`${path} must be Markdown.`);
-		}
-		return { path, markdown };
-	});
-	return indexPostsBySlug(files, "source");
-}
-
-async function publish(
-	source: Map<string, SyncPost>,
-	{ GITHUB_REPOSITORY: repository, GITHUB_TOKEN: token }: Env,
-): Promise<PublishResult[]> {
-	const snapshot = await readGitHubPosts(repository, token);
-	const target = indexPostsBySlug(snapshot.posts, "target");
-	const { year, month, day } = Object.fromEntries(
-		publicationDate
-			.formatToParts(new Date())
-			.map(({ type, value }) => [type, value]),
-	);
-	const changes = planPostChanges(
-		source,
-		target,
-		`${year}-${month}-${day}`,
-		postsDirectory,
-	);
-	const commitUrl = await commitGitHubPosts(repository, token, snapshot.headOid, changes);
-	const statusBySlug = new Map(changes.map(({ slug, kind }) => [slug, kind]));
-	return Array.from(source, ([slug, { frontmatter }]) => {
-		const status = statusBySlug.get(slug);
-		return {
-			slug,
-			title: frontmatter.title,
-			status: status ?? "unchanged",
-			commitUrl: status ? commitUrl : undefined,
-		};
-	});
-}
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
